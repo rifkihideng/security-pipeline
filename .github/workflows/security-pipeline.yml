@@ -1,0 +1,120 @@
+name: "Security Pipeline"
+
+on:
+  push:
+    branches: [main, master, develop]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch: {}
+  schedule:
+    - cron: "0 3 * * 1" # every Monday 03:00 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-pipeline-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: "0. Detect languages & required scanners"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      languages: ${{ steps.detect.outputs.languages }}
+      required: ${{ steps.detect.outputs.required }}
+      has_js: ${{ steps.detect.outputs.has_js }}
+      has_py: ${{ steps.detect.outputs.has_py }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Detect languages
+        id: detect
+        run: python3 scripts/detect_languages.py .
+
+  sast:
+    name: "1. SAST"
+    needs: detect
+    uses: ./.github/workflows/security-sast.yml
+    with:
+      languages: ${{ needs.detect.outputs.languages }}
+      semgrep_config: .semgrep/rules
+
+  secrets:
+    name: "2. Secret scanning"
+    uses: ./.github/workflows/secret-scanning.yml
+
+  quality:
+    name: "3. Code quality"
+    uses: ./.github/workflows/code-quality.yml
+
+  sca:
+    name: "4. Dependency scanning"
+    uses: ./.github/workflows/dependency-scanning.yml
+    secrets:
+      NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+  dast:
+    name: "5. DAST baseline"
+    uses: ./.github/workflows/dast.yml
+    with:
+      app_context: sample-app
+      app_port: "8080"
+      startup_command: ""
+      health_check_path: /health
+    if: github.event_name != 'pull_request'
+
+  gate:
+    name: "6. Security gate & report"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [detect, sast, secrets, quality, sca, dast]
+    if: always()
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Download all scan results
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: results
+          pattern: "*-results"
+          merge-multiple: true
+
+      - name: Run security gate
+        run: |
+          mkdir -p results
+          # Build the list of required scanners from language auto-detection.
+          REQUIRED="${{ needs.detect.outputs.required }}"
+          # DAST is only required when it is actually scheduled to run.
+          if [ "${{ github.event_name }}" != 'pull_request' ] && [ -f sample-app/Dockerfile ]; then
+            REQUIRED="${REQUIRED},zap"
+          fi
+          python3 scripts/security_gate.py \
+            --reports-dir results \
+            --config configs/gate/security-gate.json \
+            --require "${REQUIRED}"
+
+      - name: Upload consolidated report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: security-summary
+          path: |
+            results/security-summary.md
+            results/security-summary.json
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,235 @@
+rules:
+  # ---------------------------------------------------------------- taint sources
+  - id: js-command-injection
+    metadata:
+      cwe: "CWE-78"
+      owasp: "A03:2021 - Injection"
+      category: security
+      confidence: HIGH
+    message: >-
+      User-controlled data flows into a shell command ($CMD). This is a command
+      injection vulnerability. Use spawn with an argument array (never shell string
+      interpolation) and validate/sanitize all input.
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.params.$P
+              - pattern: $REQ.query.$P
+              - pattern: $REQ.body.$P
+              - pattern: $REQ.headers.$P
+              - pattern: $REQ.cookies.$P
+              - pattern: process.argv[$I]
+    pattern-sinks:
+      - pattern-either:
+          - pattern: exec($CMD, ...)
+          - pattern: execSync($CMD, ...)
+          - pattern: spawn($CMD, ...)
+          - pattern: spawnSync($CMD, ...)
+          - pattern: child_process.exec($CMD, ...)
+          - pattern: child_process.execSync($CMD, ...)
+          - pattern: child_process.spawn($CMD, ...)
+
+  - id: js-sql-injection
+    metadata:
+      cwe: "CWE-89"
+      owasp: "A03:2021 - Injection"
+      category: security
+      confidence: HIGH
+    message: >-
+      User-controlled data flows into a database query ($Q). Use parameterized
+      queries / prepared statements instead of string concatenation or template
+      literals.
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.params.$P
+              - pattern: $REQ.query.$P
+              - pattern: $REQ.body.$P
+              - pattern: $REQ.headers.$P
+              - pattern: $REQ.cookies.$P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($Q, ...)
+              - pattern: $DB.execute($Q, ...)
+              - pattern: $DB.all($Q, ...)
+              - pattern: $DB.get($Q)
+              - pattern: $DB.run($Q, ...)
+              - pattern: $CONN.query($Q, ...)
+              - pattern: $POOL.query($Q, ...)
+          # Parameterized queries pass a literal SQL string and a separate
+          # params array; exclude them so safe code is not flagged.
+          - pattern-not: $DB.query("...", ...)
+          - pattern-not: $DB.query('...', ...)
+
+  - id: js-xss-reflected
+    metadata:
+      cwe: "CWE-79"
+      owasp: "A03:2021 - Injection"
+      category: security
+      confidence: HIGH
+    message: >-
+      User-controlled data is written into an HTML sink without escaping. This is
+      a reflected XSS vulnerability. HTML-encode or use a framework that escapes by
+      default.
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.params.$P
+              - pattern: $REQ.query.$P
+              - pattern: $REQ.body.$P
+              - pattern: $REQ.headers.$P
+              - pattern: $REQ.cookies.$P
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $RES.send($X)
+          - pattern: $RES.write($X)
+          - pattern: $RES.end($X)
+          - pattern: document.write($X)
+          - pattern: document.writeln($X)
+          - pattern: $E.innerHTML = $X
+          - pattern: $E.outerHTML = $X
+
+  - id: js-path-traversal
+    metadata:
+      cwe: "CWE-22"
+      owasp: "A01:2021 - Broken Access Control"
+      category: security
+      confidence: HIGH
+    message: >-
+      User-controlled data is used in a filesystem path ($F). This allows path
+      traversal. Resolve paths against an allow-listed root and reject ".." segments.
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.params.$P
+              - pattern: $REQ.query.$P
+              - pattern: $REQ.body.$P
+              - pattern: $REQ.headers.$P
+              - pattern: $REQ.cookies.$P
+    pattern-sinks:
+      - pattern-either:
+          - pattern: fs.readFile($F, ...)
+          - pattern: fs.readFileSync($F, ...)
+          - pattern: fs.createReadStream($F, ...)
+          - pattern: fs.createWriteStream($F, ...)
+          - pattern: fs.writeFile($F, ...)
+          - pattern: fs.unlink($F, ...)
+          - pattern: $RES.sendFile($F, ...)
+          - pattern: $RES.download($F, ...)
+
+  - id: js-insecure-deserialization
+    metadata:
+      cwe: "CWE-502"
+      owasp: "A08:2021 - Software and Data Integrity Failures"
+      category: security
+      confidence: HIGH
+    message: >-
+      Untrusted data is evaluated/deserialized as code ($X). This enables arbitrary
+      code execution. Never eval/Function/vm on untrusted input; use JSON.parse for
+      plain data.
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.params.$P
+              - pattern: $REQ.query.$P
+              - pattern: $REQ.body.$P
+              - pattern: $REQ.headers.$P
+              - pattern: $REQ.cookies.$P
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function($X)
+          - pattern: vm.runInNewContext($X, ...)
+          - pattern: vm.runInThisContext($X, ...)
+          - pattern: unserialize($X)
+
+  - id: js-eval-with-expression
+    metadata:
+      cwe: "CWE-95"
+      owasp: "A03:2021 - Injection"
+      category: security
+      confidence: HIGH
+    message: "Avoid eval() with a non-literal argument; it is a code execution risk."
+    severity: ERROR
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: eval($X)
+      - pattern-not: eval("...")
+
+  - id: js-weak-crypto
+    metadata:
+      cwe: "CWE-327"
+      owasp: "A02:2021 - Cryptographic Failures"
+      category: security
+      confidence: HIGH
+    message: "Use of a weak/broken hash (MD5/SHA-1) or Math.random for security purposes. Use SHA-256+ (or argon2/bcrypt for passwords) and crypto.randomBytes."
+    severity: WARNING
+    languages: [javascript, typescript]
+    pattern-either:
+      - pattern: crypto.createHash('md5')
+      - pattern: crypto.createHash('sha1')
+      - pattern: crypto.createHash("md5")
+      - pattern: crypto.createHash("sha1")
+      - pattern: Math.random()
+
+  - id: js-broken-authentication-hardcoded
+    metadata:
+      cwe: "CWE-798"
+      owasp: "A07:2021 - Identification and Authentication Failures"
+      category: security
+      confidence: MEDIUM
+    message: >-
+      Credential comparison against a hardcoded value. Move credentials to a secret
+      manager and use constant-time comparison.
+    severity: ERROR
+    languages: [javascript, typescript]
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: if ($REQ.body.$FIELD == $LIT)
+              - pattern: if ($REQ.body.$FIELD === $LIT)
+              - pattern: if ($REQ.query.$FIELD == $LIT)
+              - pattern: if ($REQ.query.$FIELD === $LIT)
+          - metavariable-regex:
+              metavariable: $LIT
+              regex: "['\"][^'\"]{4,}['\"]"
+
+  - id: js-security-misconfiguration-cors
+    metadata:
+      cwe: "CWE-942"
+      owasp: "A05:2021 - Security Misconfiguration"
+      category: security
+      confidence: MEDIUM
+    message: "CORS allows any origin (origin: '*'). Restrict to explicit, trusted origins."
+    severity: WARNING
+    languages: [javascript, typescript]
+    pattern-either:
+      - pattern: "cors({origin: '*'})"
+      - pattern: "cors({ origin: '*' })"
+
+  - id: js-hardcoded-secret
+    metadata:
+      cwe: "CWE-798"
+      owasp: "A02:2021 - Cryptographic Failures"
+      category: security
+      confidence: HIGH
+    message: "Hardcoded secret-like value detected. Remove it and load from a secret manager / environment variable."
+    severity: ERROR
+    languages: [javascript, typescript]
+    pattern-regex: (?i)(password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?key|secret[_-]?key|token|jwt[_-]?secret|private[_-]?key|aws_access_key_id)\s*[:=]\s*["'][^"'\s]{8,}["']

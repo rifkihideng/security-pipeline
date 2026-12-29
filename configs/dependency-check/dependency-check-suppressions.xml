@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+    <!--
+      Add known, accepted vulnerabilities here (MEDIUM and below only — the
+      security gate refuses to suppress CRITICAL/HIGH). Example:
+
+      <suppress>
+          <notes><![CDATA[Accepted risk: fixed in next major, tracked in JIRA-1234]]></notes>
+          <packageUrl regex="true">^pkg:npm/lodash@.*$</packageUrl>
+          <cve>CVE-2021-23337</cve>
+      </suppress>
+    -->
+</suppressions>

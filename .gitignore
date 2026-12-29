@@ -1,0 +1,14 @@
+node_modules/
+sample-app/node_modules/
+venv/
+.venv/
+__pycache__/
+.ruff_cache/
+results/
+bin/
+dist/
+build/
+coverage/
+*.pyc
+.env
+.tmp-eslint-test/

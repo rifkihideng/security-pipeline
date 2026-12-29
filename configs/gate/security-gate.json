@@ -1,0 +1,9 @@
+{
+  "fail_on": ["CRITICAL", "HIGH"],
+  "warn_on": ["MEDIUM"],
+  "info_on": ["LOW", "INFO"],
+  "secret_default_severity": "HIGH",
+  "unverified_secret_severity": "MEDIUM",
+  "max_findings_listed": 50,
+  "allowlist_path": "configs/gate/allowlist.json"
+}

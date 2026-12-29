@@ -1,0 +1,70 @@
+name: "Security - DAST Active Scan (staging only)"
+
+# Active scanning mutates the target and must only ever run against a staging or
+# otherwise explicitly authorized environment. This workflow is manual-only and
+# is protected by a GitHub Environment named "staging" (create it and add
+# required reviewers). If you have no environment protection, delete the
+# `environment:` line at your own risk — never point it at production.
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "Target URL (e.g. https://staging.example.com) — staging/authorized only"
+        required: true
+        type: string
+      minutes:
+        description: "Minutes to run the active scan"
+        required: false
+        type: string
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dast-active-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  zap-full-scan:
+    name: "ZAP full (active) scan"
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run ZAP full scan
+        run: |
+          mkdir -p results
+          # -I keeps the scan from failing on WARN findings; the security gate
+          # decides pass/fail. A real scanner error exits non-zero (fail-closed).
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}/results":/zap/wrk:rw \
+            -v "${GITHUB_WORKSPACE}/configs/zap":/zap/config:ro \
+            ghcr.io/zaproxy/zaproxy:2.17.1 \
+            zap-full-scan.py \
+              -t "${{ github.event.inputs.target_url }}" \
+              -m "${{ github.event.inputs.minutes }}" \
+              -c /zap/config/zap-rules.conf \
+              -r /zap/wrk/zap-full-scan.html \
+              -J /zap/wrk/zap-full-scan.json \
+              -w /zap/wrk/zap-full-scan.md \
+              -I
+
+      - name: Security gate
+        run: |
+          python3 scripts/security_gate.py \
+            --reports-dir results \
+            --config configs/gate/security-gate.json \
+            --require zap
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zap-active-results
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30

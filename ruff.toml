@@ -1,0 +1,22 @@
+target-version = "py310"
+line-length = 100
+exclude = [
+  "node_modules",
+  "sample-app/node_modules",
+  ".git",
+  "venv",
+  ".venv",
+  "__pycache__",
+  "results",
+  "bin",
+  "tests/fixtures",
+]
+
+[lint]
+# E,F,W: pycodestyle/pyflakes | I: isort | UP: pyupgrade | B: bugbear
+# PL: pylint | S: bandit (security)
+select = ["E", "F", "W", "I", "UP", "B", "PL", "S"]
+ignore = ["E501"]
+
+[lint.mccabe]
+max-complexity = 10

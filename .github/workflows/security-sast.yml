@@ -1,0 +1,120 @@
+name: "Security - SAST (Semgrep + CodeQL)"
+
+on:
+  workflow_call:
+    inputs:
+      languages:
+        description: "Comma-separated CodeQL languages, e.g. javascript-typescript,python"
+        type: string
+        default: "javascript-typescript,python"
+      semgrep_config:
+        description: "Path to the Semgrep rules directory (relative to repo root)"
+        type: string
+        default: ".semgrep/rules"
+
+jobs:
+  semgrep:
+    name: "Semgrep static analysis"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    container:
+      image: semgrep/semgrep:1.190.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run Semgrep (JSON report)
+        run: |
+          mkdir -p results
+          set +e
+          semgrep scan \
+            --config "${{ inputs.semgrep_config }}" \
+            --json \
+            --output results/semgrep.json \
+            --metrics=off \
+            --disable-version-check
+          rc=$?
+          set -e
+          # exit 0 = clean, 1 = findings (gate decides), >=2 = scanner error
+          if [ "$rc" -ge 2 ]; then
+            echo "::error::Semgrep failed with exit code ${rc} (scanner error, not findings)"
+            exit "$rc"
+          fi
+        env:
+          SEMGREP_SEND_METRICS: "off"
+
+      - name: Run Semgrep (SARIF report)
+        run: |
+          set +e
+          semgrep scan \
+            --config "${{ inputs.semgrep_config }}" \
+            --sarif \
+            --output results/semgrep.sarif \
+            --metrics=off \
+            --disable-version-check
+          rc=$?
+          set -e
+          if [ "$rc" -ge 2 ]; then
+            echo "::error::Semgrep SARIF generation failed with exit code ${rc}"
+            exit "$rc"
+          fi
+        env:
+          SEMGREP_SEND_METRICS: "off"
+
+      - name: Job summary
+        run: python3 scripts/summarize.py results/semgrep.json
+
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          sarif_file: results/semgrep.sarif
+          category: semgrep
+          wait-for-processing: false
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: semgrep-results
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30
+
+  codeql:
+    name: "CodeQL deep analysis"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          languages: ${{ inputs.languages }}
+          config-file: .github/codeql/codeql-config.yml
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@107d1bed955603d0450c957e04541fd3660ec063 # v3
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          category: "/language:${{ inputs.languages }}"
+          output: results/codeql.sarif
+
+      - name: Job summary
+        run: python3 scripts/summarize.py results/codeql.sarif
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: codeql-results
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30

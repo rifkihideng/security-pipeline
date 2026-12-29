@@ -1,0 +1,80 @@
+name: "SonarQube Cloud"
+
+# Optional integration: static code quality analysis on SonarQube Cloud
+# (https://sonarcloud.io). This workflow is independent of the security pipeline
+# and does not disturb the existing workflows.
+#
+# Branch support: main, staging, and pull requests targeting main.
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: sonarqube-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sonarqube:
+    name: "SonarQube Cloud scan"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Disabling shallow clones improves blame/issue attribution.
+          fetch-depth: 0
+
+      - name: SonarQube Cloud Scan
+        uses: sonarsource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.organization=${{ secrets.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ secrets.SONAR_PROJECT_KEY }}
+
+  quality-gate:
+    name: "SonarQube Cloud Quality Gate"
+    runs-on: ubuntu-latest
+    needs: sonarqube
+    # The explicit Quality Gate poll is used to gate deployments; it is only
+    # meaningful for branch analyses (main/staging), not for pull requests.
+    if: github.event_name == 'push'
+    timeout-minutes: 15
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_PROJECT_KEY: ${{ secrets.SONAR_PROJECT_KEY }}
+    steps:
+      - name: Wait for Quality Gate
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            BODY="$(curl -sS -u "${SONAR_TOKEN}:" \
+              "https://sonarcloud.io/api/qualitygates/project_status?projectKey=${SONAR_PROJECT_KEY}" 2>/dev/null || true)"
+            STATUS="$(printf '%s' "${BODY}" | python3 -c \
+              'import sys,json; print(json.load(sys.stdin)["projectStatus"]["status"])' 2>/dev/null || echo UNKNOWN)"
+            echo "Quality Gate status: ${STATUS} (attempt ${i}/30)"
+            case "${STATUS}" in
+              OK)
+                echo "::notice::SonarQube Quality Gate PASSED"
+                exit 0
+                ;;
+              ERROR)
+                echo "::error::SonarQube Quality Gate FAILED"
+                exit 1
+                ;;
+            esac
+            sleep 15
+          done
+          echo "::error::SonarQube Quality Gate did not settle in time (last status: ${STATUS})"
+          exit 1

@@ -1,0 +1,131 @@
+name: "Security - Dependency Scanning (OSV-Scanner + Dependency-Check)"
+
+on:
+  workflow_call:
+    secrets:
+      NVD_API_KEY:
+        description: "Optional NVD API key to speed up Dependency-Check updates"
+        required: false
+
+jobs:
+  osv-scanner:
+    name: "OSV-Scanner"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Download and verify OSV-Scanner
+        run: |
+          set -euo pipefail
+          mkdir -p bin results
+          curl -sSL -o bin/osv-scanner \
+            https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          curl -sSL -o /tmp/osv_SHA256SUMS \
+            https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_SHA256SUMS
+          chmod +x bin/osv-scanner
+          EXPECTED="$(grep 'osv-scanner_linux_amd64' /tmp/osv_SHA256SUMS | awk '{print $1}')"
+          echo "${EXPECTED}  ${GITHUB_WORKSPACE}/bin/osv-scanner" | sha256sum -c -
+          bin/osv-scanner --version
+
+      - name: Scan (JSON)
+        run: |
+          set +e
+          bin/osv-scanner scan source --recursive --format json --output-file results/osv-scanner.json .
+          rc=$?
+          set -e
+          # exit 0 = clean, 1 = vulnerabilities found, >=2 = scanner error
+          if [ "$rc" -ge 2 ]; then
+            echo "::error::OSV-Scanner failed with exit code ${rc} (scanner error, not findings)"
+            exit "$rc"
+          fi
+
+      - name: Scan (SARIF)
+        run: |
+          set +e
+          bin/osv-scanner scan source --recursive --format sarif --output-file results/osv-scanner.sarif .
+          rc=$?
+          set -e
+          if [ "$rc" -ge 2 ]; then
+            echo "::error::OSV-Scanner SARIF generation failed with exit code ${rc}"
+            exit "$rc"
+          fi
+
+      - name: Job summary
+        run: python3 scripts/summarize.py results/osv-scanner.json
+
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          sarif_file: results/osv-scanner.sarif
+          category: osv-scanner
+          wait-for-processing: false
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: osv-results
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30
+
+  dependency-check:
+    name: "OWASP Dependency-Check"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Cache NVD data (best effort)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/dependency-check-data
+          key: dependency-check-${{ runner.os }}-${{ hashFiles('**/package-lock.json', '**/requirements*.txt') }}
+          restore-keys: |
+            dependency-check-${{ runner.os }}-
+
+      - name: Run Dependency-Check
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          mkdir -p ~/.cache/dependency-check-data
+          ARGS="--scan /src --format HTML,JSON,SARIF --out /report --project security-pipeline --failOnCVSS 11 --enableRetired"
+          if [ -f configs/dependency-check/dependency-check-suppressions.xml ]; then
+            ARGS="${ARGS} --suppression /src/configs/dependency-check/dependency-check-suppressions.xml"
+          fi
+          if [ -n "${NVD_API_KEY:-}" ]; then
+            ARGS="${ARGS} --nvdApiKey ${NVD_API_KEY}"
+          fi
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}":/src \
+            -v "${GITHUB_WORKSPACE}/results":/report \
+            -v "${HOME}/.cache/dependency-check-data":/usr/share/dependency-check/data \
+            owasp/dependency-check:13.1.0 ${ARGS}
+
+      - name: Job summary
+        run: python3 scripts/summarize.py results/dependency-check-report.json
+
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          sarif_file: results/dependency-check-report.sarif
+          category: dependency-check
+          wait-for-processing: false
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dependency-check-results
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30

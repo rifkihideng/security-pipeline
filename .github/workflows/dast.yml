@@ -1,0 +1,89 @@
+name: "Security - DAST Baseline (OWASP ZAP)"
+
+on:
+  workflow_call:
+    inputs:
+      app_context:
+        description: "Build context (directory with Dockerfile) of the app to scan. Empty string disables DAST."
+        type: string
+        default: "sample-app"
+      app_port:
+        description: "Host port the app is published on for the readiness probe"
+        type: string
+        default: "8080"
+      startup_command:
+        description: "Command to start the app inside the container (overrides the image CMD). Empty = use the Dockerfile CMD/ENTRYPOINT."
+        type: string
+        default: ""
+      health_check_path:
+        description: "URL path used as the readiness probe"
+        type: string
+        default: "/health"
+
+jobs:
+  zap-baseline:
+    name: "ZAP baseline (passive) scan"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    if: inputs.app_context != ''
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Build application image
+        run: docker build -t security-pipeline-target "${{ inputs.app_context }}"
+
+      - name: Start application on isolated network
+        run: |
+          docker network create zapnet
+          if [ -n "${{ inputs.startup_command }}" ]; then
+            docker run -d --name target --network zapnet -p "${{ inputs.app_port }}:8080" \
+              security-pipeline-target ${{ inputs.startup_command }}
+          else
+            docker run -d --name target --network zapnet -p "${{ inputs.app_port }}:8080" \
+              security-pipeline-target
+          fi
+
+      - name: Wait for application readiness
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS "http://localhost:${{ inputs.app_port }}${{ inputs.health_check_path }}" >/dev/null 2>&1; then
+              echo "::notice::application is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::application did not become ready in time"
+          docker logs target || true
+          exit 1
+
+      - name: Run ZAP baseline scan
+        run: |
+          mkdir -p results
+          # -I keeps the scan from failing on WARN findings; the security gate
+          # decides pass/fail. A real scanner error still exits non-zero and
+          # fails this job (fail-closed), so it is never mistaken for "clean".
+          docker run --rm --network zapnet \
+            -v "${GITHUB_WORKSPACE}/results":/zap/wrk:rw \
+            -v "${GITHUB_WORKSPACE}/configs/zap":/zap/config:ro \
+            ghcr.io/zaproxy/zaproxy:2.17.1 \
+            zap-baseline.py \
+              -t "http://target:8080" \
+              -c /zap/config/zap-rules.conf \
+              -r /zap/wrk/zap-baseline.html \
+              -J /zap/wrk/zap-baseline.json \
+              -w /zap/wrk/zap-baseline.md \
+              -I
+
+      - name: Job summary
+        run: python3 scripts/summarize.py results/zap-baseline.json
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zap-results
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30
