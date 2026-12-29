@@ -47,9 +47,9 @@ jobs:
     name: "SonarQube Cloud Quality Gate"
     runs-on: ubuntu-latest
     needs: sonarqube
-    # The explicit Quality Gate poll is used to gate deployments; it is only
-    # meaningful for branch analyses (main/staging), not for pull requests.
-    if: github.event_name == 'push'
+    # Branch analyses (push / manual dispatch / schedule) carry a meaningful
+    # quality-gate status; pull requests use SonarQube Cloud's check decoration.
+    if: github.event_name != 'pull_request'
     timeout-minutes: 15
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
