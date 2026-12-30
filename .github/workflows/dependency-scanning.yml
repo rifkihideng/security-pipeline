@@ -99,7 +99,7 @@ jobs:
           set -euo pipefail
           mkdir -p results
           mkdir -p ~/.cache/dependency-check-data
-          ARGS="--scan /src --format HTML,JSON,SARIF --out /report --project security-pipeline --failOnCVSS 11 --enableRetired"
+          ARGS="--scan /src --format ALL --out /report --project security-pipeline --enableRetired"
           if [ -f configs/dependency-check/dependency-check-suppressions.xml ]; then
             ARGS="${ARGS} --suppression /src/configs/dependency-check/dependency-check-suppressions.xml"
           fi
