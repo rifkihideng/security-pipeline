@@ -67,7 +67,8 @@ test.describe('Authentication', () => {
 
     await logout(page);
 
-    await page.goto(`${BASE_URL}/account`);
+    // The session must stay cleared after a reload.
+    await page.reload();
     await expect(page.getByRole('button', { name: 'Log in' }).first()).toBeVisible();
   });
 });

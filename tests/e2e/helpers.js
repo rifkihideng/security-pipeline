@@ -70,8 +70,10 @@ async function loginAs(page, role, next = '/account') {
   return account;
 }
 
-// Best-effort sign out used by the session tests. Clicking "Log out" performs a
-// Supabase sign-out and redirects to the home page.
+// Best-effort sign out used by the session tests. Clicking "Log out" clears the
+// local session immediately and re-renders the account page with the "Log in"
+// CTA. We wait for that CTA (rather than a fixed sleep) so the assertion is
+// deterministic and never races the sign-out request.
 async function logout(page) {
   await page.goto(`${BASE_URL}/account`);
   const button = page.getByRole('button', { name: 'Log out' });
@@ -79,7 +81,10 @@ async function logout(page) {
     return;
   }
   await button.click();
-  await page.waitForTimeout(1500);
+  await page
+    .getByRole('button', { name: 'Log in' })
+    .first()
+    .waitFor({ state: 'visible', timeout: 30_000 });
 }
 
 function uniqueListing() {

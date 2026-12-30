@@ -10,6 +10,7 @@ const {
   BASE_URL,
   getAccount,
   loginAs,
+  logout,
   missingCredentialsHint,
   uniqueListing,
   createSellListing,
@@ -105,9 +106,8 @@ test.describe('Security validation', () => {
     await page.reload();
     await expect(page.getByText(account.displayName, { exact: false }).first()).toBeVisible();
 
-    await page.getByRole('button', { name: 'Log out' }).click();
-    await page.waitForTimeout(1500);
-    await page.goto(`${BASE_URL}/account`);
+    await logout(page);
+    await page.reload();
     await expect(page.getByRole('button', { name: 'Log in' }).first()).toBeVisible();
   });
 });

@@ -114,9 +114,10 @@ test.describe.serial('SwapAU transaction cycle', () => {
     await accept.click();
     await page.getByRole('button', { name: 'Yes, accept' }).click();
 
-    // Wait until acceptance is persisted: the Accept button for this offer
-    // disappears once the offer is no longer pending.
-    await expect(accept).toHaveCount(0);
+    // The accept RPC completes asynchronously. Wait for the success toast on the
+    // same page before navigating - navigating away early would abort the
+    // in-flight RPC and leave the offer pending.
+    await expect(page.getByText(/The offer from .* is accepted\./)).toBeVisible({ timeout: 30_000 });
 
     // Acceptance must be persisted: the owner panel on the listing page shows
     // the accepted offer and the "going to buy this" notice.
@@ -174,17 +175,26 @@ test.describe.serial('SwapAU transaction cycle', () => {
     const page = await context.newPage();
     try {
       await loginAs(page, 'seller', `/listing/${state.listingId}`);
+
+      // Wait for the owner panel to render before looking for its actions -
+      // checking .count() immediately would race the async render and skip
+      // cleanup (which is why earlier runs left listings behind).
+      await page.getByTestId('owner-panel').waitFor({ state: 'visible', timeout: 20_000 });
+
+      // A sold/swapped listing must be reopened before it can be cancelled.
       const fellThrough = page.getByRole('button', { name: 'It fell through' });
-      if (await fellThrough.count()) {
+      if (await fellThrough.isVisible().catch(() => false)) {
         await fellThrough.click();
         await page.getByRole('button', { name: 'Yes, open it again' }).click();
         await page.waitForTimeout(2000);
       }
+
       const cancel = page.getByRole('button', { name: 'Cancel listing' });
-      if (await cancel.count()) {
+      await cancel.waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
+      if (await cancel.isVisible().catch(() => false)) {
         await cancel.click();
         await page.getByRole('button', { name: 'Yes, cancel it' }).click();
-        await page.waitForTimeout(1500);
+        await page.getByText('Status: Cancelled').waitFor({ timeout: 20_000 }).catch(() => {});
       }
     } catch {
       // Cleanup is best-effort only.
