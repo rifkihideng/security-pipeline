@@ -240,7 +240,7 @@ python scripts/quality_analysis.py --root . --output results/quality.json
 
 # Secret scanning (butuh git history)
 git init; git add -A; git commit -m "init"
-docker run --rm -v ${PWD}:/src -w /src ghcr.io/trufflesecurity/trufflehog:3.101.0 git file:///src --no-update
+docker run --rm -v ${PWD}:/src -w /src ghcr.io/trufflesecurity/trufflehog:v3.101.0 git file:///src --no-update
 ```
 
 > Gitleaks dapat diunduh dari https://github.com/gitleaks/gitleaks/releases dan
@@ -353,7 +353,7 @@ privilege.
 | github/codeql-action | v3 | `107d1bed...` (SHA) |
 | semgrep/semgrep | 1.190.0 | image tag |
 | gitleaks | v8.30.1 | release binary + checksum SHA-256 |
-| trufflesecurity/trufflehog | 3.101.0 | image tag |
+| trufflesecurity/trufflehog | v3.101.0 | image tag |
 | google/osv-scanner | v2.8.1 | release binary + checksum SHA-256 |
 | owasp/dependency-check | 13.1.0 | image tag |
 | ghcr.io/zaproxy/zaproxy | 2.17.1 | image tag |

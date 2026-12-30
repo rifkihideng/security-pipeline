@@ -219,7 +219,7 @@ git init; git add -A; git commit -m "init"
 # Gitleaks (unduh binary dari release v8.30.1)
 gitleaks detect --source . --redact --config .gitleaks.toml
 # TruffleHog (Docker)
-docker run --rm -v ${PWD}:/src -w /src ghcr.io/trufflesecurity/trufflehog:3.101.0 git file:///src --no-update --only-verified
+docker run --rm -v ${PWD}:/src -w /src ghcr.io/trufflesecurity/trufflehog:v3.101.0 git file:///src --no-update --only-verified
 ```
 
 ### 6.3 SCA
