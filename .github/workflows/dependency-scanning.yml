@@ -76,7 +76,11 @@ jobs:
   dependency-check:
     name: "OWASP Dependency-Check"
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Without NVD_API_KEY the NVD API rate-limits to ~2s per request, so the
+    # first (cold-cache) data download can take well over 30 minutes. Allow
+    # enough time for a cold start; the actions/cache entry then makes later
+    # runs fast.
+    timeout-minutes: 60
     permissions:
       contents: read
       security-events: write
@@ -99,7 +103,7 @@ jobs:
           set -euo pipefail
           mkdir -p results
           mkdir -p ~/.cache/dependency-check-data
-          ARGS="--scan /src --format ALL --out /report --project security-pipeline --enableRetired"
+          ARGS="--scan /src --format ALL --out /report --project security-pipeline --enableRetired --nvdValidForHours 24"
           if [ -f configs/dependency-check/dependency-check-suppressions.xml ]; then
             ARGS="${ARGS} --suppression /src/configs/dependency-check/dependency-check-suppressions.xml"
           fi

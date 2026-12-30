@@ -149,13 +149,22 @@ def load_codeql_sarif(path: str) -> List[Finding]:
     data = _read_json(path)
     findings: List[Finding] = []
     for run in data.get("runs", []):
-        driver = run.get("tool", {}).get("driver", {})
+        tool = run.get("tool", {})
+        driver = tool.get("driver", {})
+        driver_name = driver.get("name")
+        # CodeQL ships rule metadata under tool.extensions[].rules (one entry
+        # per language pack) while tool.driver.rules is usually empty. Index
+        # rules from both places so security-severity/tags can be resolved.
         rules = {}
-        for rule in driver.get("rules", []):
-            rules[(driver.get("name"), rule.get("id"))] = rule
+        rule_sources = [driver.get("rules", []) or []]
+        for ext in tool.get("extensions", []) or []:
+            rule_sources.append(ext.get("rules", []) or [])
+        for source in rule_sources:
+            for rule in source:
+                rules[(driver_name, rule.get("id"))] = rule
         for res in run.get("results", []):
             rid = res.get("ruleId", "")
-            rule = rules.get((driver.get("name"), rid), {})
+            rule = rules.get((driver_name, rid), {})
             props = rule.get("properties", {}) or {}
             sec_sev = props.get("security-severity")
             tags = props.get("tags", []) or []

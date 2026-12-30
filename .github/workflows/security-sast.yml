@@ -106,7 +106,25 @@ jobs:
         uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           category: "/language:${{ inputs.languages }}"
-          output: results/codeql.sarif
+          # `output` is a directory in codeql-action v3: it writes one SARIF
+          # file per language inside it. Write to a directory, then combine
+          # the per-language files into a single results/codeql.sarif below.
+          output: results/codeql
+
+      - name: Combine CodeQL SARIF into single report
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          runs = []
+          for path in sorted(glob.glob("results/codeql/*.sarif")):
+              with open(path, encoding="utf-8") as fh:
+                  runs.extend(json.load(fh).get("runs", []))
+          with open("results/codeql.sarif", "w", encoding="utf-8") as fh:
+              json.dump({"version": "2.1.0", "runs": runs}, fh)
+          print(f"combined {len(runs)} CodeQL SARIF run(s)")
+          PY
+          rm -rf results/codeql
+          test -s results/codeql.sarif
 
       - name: Job summary
         run: python3 scripts/summarize.py results/codeql.sarif

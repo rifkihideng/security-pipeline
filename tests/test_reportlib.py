@@ -197,24 +197,33 @@ class TestLoaders(unittest.TestCase):
         tmp = make_temp({
             "codeql.sarif": json.dumps({
                 "runs": [{
-                    "tool": {"driver": {"name": "CodeQL", "rules": [
-                        {"id": "js/xss", "properties": {"security-severity": "8.5", "tags": ["security"]}},
-                    ]}},
-                    "results": [{
-                        "ruleId": "js/xss",
-                        "level": "error",
-                        "message": {"text": "reflected xss"},
-                        "locations": [{"physicalLocation": {
-                            "artifactLocation": {"uri": "a.js"},
-                            "region": {"startLine": 15},
-                        }}],
-                    }],
+                    "tool": {"driver": {"name": "CodeQL", "rules": []},
+                             "extensions": [{"name": "codeql/javascript-queries", "rules": [
+                                 {"id": "js/xss", "properties": {"security-severity": "8.5", "tags": ["security"]}},
+                                 {"id": "js/unused-variable", "properties": {"tags": ["correctness"]}},
+                             ]}]},
+                    "results": [
+                        {"ruleId": "js/xss", "level": "error",
+                         "message": {"text": "reflected xss"},
+                         "locations": [{"physicalLocation": {
+                             "artifactLocation": {"uri": "a.js"},
+                             "region": {"startLine": 15},
+                         }}]},
+                        {"ruleId": "js/unused-variable", "level": "note",
+                         "message": {"text": "unused variable"},
+                         "locations": [{"physicalLocation": {
+                             "artifactLocation": {"uri": "a.js"},
+                             "region": {"startLine": 20},
+                         }}]},
+                    ],
                 }]
             })
         })
         findings = reportlib.load_codeql_sarif(os.path.join(tmp, "codeql.sarif"))
-        self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0].severity, "HIGH")
+        self.assertEqual(len(findings), 2)
+        by_rule = {f.rule_id: f.severity for f in findings}
+        self.assertEqual(by_rule["js/xss"], "HIGH")
+        self.assertEqual(by_rule["js/unused-variable"], "INFO")
         self.assertEqual(findings[0].line, 15)
 
     def test_parse_error_is_reported(self):
