@@ -235,8 +235,12 @@ docker run --rm -v ${PWD}:/src -v ${PWD}/results:/report owasp/dependency-check:
 docker build -t security-pipeline-target sample-app
 docker network create zapnet
 docker run -d --name target --network zapnet -p 8080:8080 security-pipeline-target
-docker run --rm --network zapnet -v ${PWD}/results:/zap/wrk:rw -v ${PWD}/configs/zap:/zap/config:ro ghcr.io/zaproxy/zaproxy:2.17.1 zap-baseline.py -t http://target:8080 -c /zap/config/zap-rules.conf -r /zap/wrk/zap-baseline.html -J /zap/wrk/zap-baseline.json -w /zap/wrk/zap-baseline.md -I
+mkdir -p results
+docker run --rm --network zapnet -u root -v ${PWD}/results:/zap/wrk:rw -v ${PWD}/configs/zap:/zap/config:ro ghcr.io/zaproxy/zaproxy:2.17.1 zap-baseline.py -t http://target:8080 -c /zap/config/zap-rules.conf -r zap-baseline.html -J zap-baseline.json -w zap-baseline.md -I
 ```
+> `-u root` diperlukan karena image ZAP berjalan sebagai user `zap` (uid 1000)
+> sedangkan direktori `results` dibuat oleh user lokal — tanpa ini ZAP gagal
+> menulis laporan (`Permission denied: /zap/wrk/zap.yaml`).
 
 ### 6.5 Gate (lokal)
 ```powershell

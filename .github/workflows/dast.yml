@@ -62,20 +62,40 @@ jobs:
       - name: Run ZAP baseline scan
         run: |
           mkdir -p results
+          # The zaproxy image runs as user `zap` (uid 1000) while the GitHub
+          # runner creates ${GITHUB_WORKSPACE}/results as uid 1001, so the
+          # bind mount is not writable by the container user. That made ZAP
+          # fail with "Permission denied: /zap/wrk/zap.yaml" and produce no
+          # reports at all. Running the container as root makes the mount
+          # writable; the generated files stay world-readable, so the summary,
+          # security gate and artifact upload steps can all read them.
           # -I keeps the scan from failing on WARN findings; the security gate
           # decides pass/fail. A real scanner error still exits non-zero and
           # fails this job (fail-closed), so it is never mistaken for "clean".
-          docker run --rm --network zapnet \
+          # Report paths are relative: zap-baseline.py (ZAP 2.17.x) joins the
+          # -r/-J/-w values onto the report dir /zap/wrk, so absolute paths
+          # would be written to /zap/wrk/zap/wrk/... and fail.
+          docker run --rm --network zapnet --user root \
             -v "${GITHUB_WORKSPACE}/results":/zap/wrk:rw \
             -v "${GITHUB_WORKSPACE}/configs/zap":/zap/config:ro \
             ghcr.io/zaproxy/zaproxy:2.17.1 \
             zap-baseline.py \
               -t "http://target:8080" \
               -c /zap/config/zap-rules.conf \
-              -r /zap/wrk/zap-baseline.html \
-              -J /zap/wrk/zap-baseline.json \
-              -w /zap/wrk/zap-baseline.md \
+              -r zap-baseline.html \
+              -J zap-baseline.json \
+              -w zap-baseline.md \
               -I
+
+      - name: Verify ZAP report files
+        run: |
+          for f in zap-baseline.html zap-baseline.json zap-baseline.md; do
+            if [ ! -s "results/$f" ]; then
+              echo "::error::ZAP baseline report results/$f is missing or empty"
+              exit 1
+            fi
+          done
+          echo "::notice::ZAP baseline reports generated successfully"
 
       - name: Job summary
         run: python3 scripts/summarize.py results/zap-baseline.json

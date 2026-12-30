@@ -418,7 +418,13 @@ def load_zap(path: str) -> List[Finding]:
     risk_map = {3: "HIGH", 2: "MEDIUM", 1: "LOW", 0: "INFO"}
     for site in data.get("site", []) or []:
         for alert in site.get("alerts", []) or []:
-            risk = alert.get("riskcode", 0)
+            # ZAP writes riskcode/confidence as JSON strings (e.g. "2"), not
+            # ints. Normalize so the risk_map lookup does not silently map
+            # every alert to INFO.
+            try:
+                risk = int(alert.get("riskcode", 0))
+            except (TypeError, ValueError):
+                risk = 0
             instances = alert.get("instances", []) or []
             uri = instances[0].get("uri", "") if instances else ""
             findings.append(

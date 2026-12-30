@@ -164,21 +164,23 @@ class TestLoaders(unittest.TestCase):
         self.assertEqual(findings[0].meta["cvss"], 7.5)
 
     def test_zap_riskcode(self):
+        # ZAP emits riskcode as JSON strings, matching real zap-baseline output.
         tmp = make_temp({
             "zap-baseline.json": json.dumps({
                 "site": [{
                     "alerts": [
                         {"pluginid": "10020", "name": "Missing X-Frame-Options",
-                         "riskcode": 2, "count": "1", "instances": [{"uri": "http://t"}]},
+                         "riskcode": "2", "count": "1", "instances": [{"uri": "http://t"}]},
                         {"pluginid": "10010", "name": "Cookie No HttpOnly",
-                         "riskcode": 1, "count": "1", "instances": [{"uri": "http://t"}]},
+                         "riskcode": "1", "count": "1", "instances": [{"uri": "http://t"}]},
+                        {"pluginid": "40012", "name": "SQL Injection",
+                         "riskcode": "3", "count": "1", "instances": [{"uri": "http://t"}]},
                     ]
                 }]
             })
         })
         findings = reportlib.load_zap(os.path.join(tmp, "zap-baseline.json"))
-        self.assertEqual(findings[0].severity, "MEDIUM")
-        self.assertEqual(findings[1].severity, "LOW")
+        self.assertEqual([f.severity for f in findings], ["MEDIUM", "LOW", "HIGH"])
 
     def test_ruff_severity_map(self):
         tmp = make_temp({

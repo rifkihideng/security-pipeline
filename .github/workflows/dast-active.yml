@@ -38,9 +38,13 @@ jobs:
       - name: Run ZAP full scan
         run: |
           mkdir -p results
+          # Same permission fix as dast.yml: the zaproxy image runs as uid 1000
+          # and cannot write to the runner-owned bind mount, which would make
+          # ZAP fail with "Permission denied" and produce no reports.
           # -I keeps the scan from failing on WARN findings; the security gate
           # decides pass/fail. A real scanner error exits non-zero (fail-closed).
-          docker run --rm \
+          # Report paths are relative to /zap/wrk (see dast.yml).
+          docker run --rm --user root \
             -v "${GITHUB_WORKSPACE}/results":/zap/wrk:rw \
             -v "${GITHUB_WORKSPACE}/configs/zap":/zap/config:ro \
             ghcr.io/zaproxy/zaproxy:2.17.1 \
@@ -48,10 +52,20 @@ jobs:
               -t "${{ github.event.inputs.target_url }}" \
               -m "${{ github.event.inputs.minutes }}" \
               -c /zap/config/zap-rules.conf \
-              -r /zap/wrk/zap-full-scan.html \
-              -J /zap/wrk/zap-full-scan.json \
-              -w /zap/wrk/zap-full-scan.md \
+              -r zap-full-scan.html \
+              -J zap-full-scan.json \
+              -w zap-full-scan.md \
               -I
+
+      - name: Verify ZAP report files
+        run: |
+          for f in zap-full-scan.html zap-full-scan.json zap-full-scan.md; do
+            if [ ! -s "results/$f" ]; then
+              echo "::error::ZAP full scan report results/$f is missing or empty"
+              exit 1
+            fi
+          done
+          echo "::notice::ZAP full scan reports generated successfully"
 
       - name: Security gate
         run: |

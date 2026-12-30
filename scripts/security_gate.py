@@ -37,7 +37,10 @@ REQUIRED_REPORTS = {
     "eslint": ("eslint.json",),
     "ruff": ("ruff.json",),
     "quality": ("quality.json",),
-    "zap": ("zap-baseline.json",),
+    # The baseline workflow writes zap-baseline.json; the active (full) scan
+    # workflow writes zap-full-scan.json. Either file proves the ZAP scan
+    # completed and produced a report.
+    "zap": ("zap-baseline.json", "zap-full-scan.json"),
 }
 
 

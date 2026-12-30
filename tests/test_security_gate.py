@@ -86,6 +86,22 @@ class TestRequiredReports(unittest.TestCase):
         self.assertEqual(len(escalated), 1)
         self.assertEqual(escalated[0].severity, "HIGH")
 
+    def test_zap_full_scan_report_satisfies_requirement(self):
+        tmp = make_temp({
+            "zap-full-scan.json": json.dumps({"site": []}),
+        })
+        findings = reportlib.discover(tmp)
+        findings = security_gate.enforce_required_reports(findings, "zap", tmp)
+        self.assertFalse(any(f.rule_id == "missing-report:zap" for f in findings))
+
+    def test_zap_missing_both_reports_fails_closed(self):
+        tmp = make_temp({"unrelated.txt": "x"})
+        findings = reportlib.discover(tmp)
+        findings = security_gate.enforce_required_reports(findings, "zap", tmp)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].rule_id, "missing-report:zap")
+        self.assertEqual(findings[0].severity, "HIGH")
+
     def test_empty_reports_dir_fails_closed(self):
         tmp = make_temp({"unrelated.txt": "x"})
         findings = reportlib.discover(tmp)
