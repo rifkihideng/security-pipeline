@@ -46,9 +46,6 @@ jobs:
     name: "1. SAST"
     needs: detect
     uses: ./.github/workflows/security-sast.yml
-    permissions:
-      contents: read
-      security-events: write
     with:
       languages: ${{ needs.detect.outputs.languages }}
       semgrep_config: .semgrep/rules
@@ -56,9 +53,6 @@ jobs:
   secrets:
     name: "2. Secret scanning"
     uses: ./.github/workflows/secret-scanning.yml
-    permissions:
-      contents: read
-      security-events: write
 
   quality:
     name: "3. Code quality"
@@ -67,9 +61,6 @@ jobs:
   sca:
     name: "4. Dependency scanning"
     uses: ./.github/workflows/dependency-scanning.yml
-    permissions:
-      contents: read
-      security-events: write
     secrets:
       NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
