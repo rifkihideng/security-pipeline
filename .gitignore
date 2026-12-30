@@ -12,3 +12,9 @@ coverage/
 *.pyc
 .env
 .tmp-eslint-test/
+
+# Playwright (browser E2E) artifacts
+playwright-report/
+test-results/
+blob-report/
+.playwright/

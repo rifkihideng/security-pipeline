@@ -20,9 +20,10 @@ privilege**.
 5. [Security gate (kebijakan pass/fail)](#security-gate-kebijakan-passfail)
 6. [Menguji bahwa pipeline mendeteksi kerentanan](#menguji-bahwa-pipeline-mendeteksi-kerentanan)
 7. [DAST active scan (staging)](#dast-active-scan-staging)
-8. [Secret yang perlu dikonfigurasi](#secret-yang-perlu-dikonfigurasi)
-9. [Versi tools (di-pin)](#versi-tools-di-pin)
-10. [Best practices yang diterapkan](#best-practices-yang-diterapkan)
+8. [E2E transaction testing (Playwright)](#e2e-transaction-testing-playwright)
+9. [Secret yang perlu dikonfigurasi](#secret-yang-perlu-dikonfigurasi)
+10. [Versi tools (di-pin)](#versi-tools-di-pin)
+11. [Best practices yang diterapkan](#best-practices-yang-diterapkan)
 
 ---
 
@@ -257,6 +258,67 @@ Active scanning **mengubah** target, jadi dipisah dan hanya manual:
 > **Jangan pernah** menargetkan production. Scan aktif hanya untuk environment
 > yang secara eksplisit diizinkan.
 
+## E2E transaction testing (Playwright)
+
+Job `e2e-transaction-testing` di [`security-pipeline.yml`](.github/workflows/security-pipeline.yml)
+menjalankan **satu siklus transaksi lengkap** terhadap demo app SwapAU
+(`https://swapau-demo.panjipratamakurniawan001.workers.dev`) menggunakan tiga
+akun demo: **Mei** (seller), **Tom** (buyer), dan **Priya** (second buyer).
+
+Alur yang diuji (sesuai mekanisme nyata aplikasi buy/sell SwapAU):
+
+1. **Seller login** — Mei login dan membuka dashboard seller.
+2. **Create listing** — Mei membuat & memublikasikan listing *sell* (termasuk
+   foto), memverifikasi listing muncul di *My listings* dan di hasil pencarian,
+   lalu mencatat `listingId`.
+3. **Buyer login & offer** — Tom mencari listing, membuka detail, membuat offer,
+   dan mencatat `offerId` (transaction ID).
+4. **Seller confirmation** — Mei menerima offer, lalu menandai listing
+   **sold** (langkah penyelesaian transaksi pada alur buy/sell SwapAU).
+5. **Buyer completion** — Tom memverifikasi offer berstatus *Accepted* dan email
+   seller terlihat (status akhir transaksi).
+6. **Second buyer validation** — Priya mencoba membeli listing yang sudah
+   terjual; sistem menolak (listing *tidak tersedia*).
+
+File test:
+
+| File | Isi |
+| --- | --- |
+| [playwright.config.js](./playwright.config.js) | Konfigurasi Playwright (HTML report, trace/screenshot saat gagal) |
+| [tests/e2e/auth.spec.js](./tests/e2e/auth.spec.js) | Login/logout, kredensial salah, redirect halaman terproteksi |
+| [tests/e2e/transaction-cycle.spec.js](./tests/e2e/transaction-cycle.spec.js) | Siklus transaksi A–F + cleanup |
+| [tests/e2e/security.spec.js](./tests/e2e/security.spec.js) | Unauthorized access, broken access control, IDOR, duplicate transaction, invalid state, parameter manipulation, session validation |
+| [tests/e2e/helpers.js](./tests/e2e/helpers.js) | Helper login, pembuatan listing, dan penangkapan offer ID |
+| [tests/e2e/fixtures/listing-photo.png](./tests/e2e/fixtures/listing-photo.png) | Gambar uji untuk field foto (wajib pada listing sell) |
+
+Menjalankan secara lokal:
+
+```powershell
+# 1. Salin .env.example menjadi .env dan isi kredensial akun demo.
+# 2. Install dependency + browser Playwright.
+npm ci
+npx playwright install chromium
+
+# 3. Jalankan seluruh E2E test.
+npm run test:e2e
+
+# Variasi:
+npx playwright test --headed            # tampilkan browser
+npx playwright test tests/e2e/security.spec.js  # file tertentu
+npm run test:e2e:report                 # buka HTML report terakhir
+```
+
+Menjalankan melalui GitHub Actions: **Actions → Security Pipeline → Run
+workflow**, atau cukup push ke branch `main`/`master`/`develop`. Hasil tersedia
+sebagai artifact `playwright-report` (HTML, termasuk screenshot & trace dari test
+yang gagal).
+
+> **Catatan keamanan:** kredensial akun demo **tidak pernah** di-hardcode.
+> Test membaca environment variables / file `.env` (git-ignored). Di GitHub
+> Actions, kredensial diambil dari repository secrets. Pengujian bersifat
+> non-destruktif: hanya menyentuh tiga akun demo, dan listing uji dibatalkan
+> (cleanup) di akhir siklus.
+
 ## Secret yang perlu dikonfigurasi
 
 | Secret | Wajib? | Kegunaan |
@@ -265,11 +327,20 @@ Active scanning **mengubah** target, jadi dipisah dan hanya manual:
 | `SONAR_TOKEN` | Tidak (hanya SonarQube Cloud) | Token autentikasi ke SonarQube Cloud |
 | `SONAR_ORGANIZATION` | Tidak (hanya SonarQube Cloud) | Key organisasi SonarQube Cloud |
 | `SONAR_PROJECT_KEY` | Tidak (hanya SonarQube Cloud) | Project key SonarQube Cloud |
+| `SWAPAU_SELLER_EMAIL` | Ya (E2E) | Email akun demo Mei (seller) |
+| `SWAPAU_SELLER_PASSWORD` | Ya (E2E) | Password akun demo Mei (seller) |
+| `SWAPAU_BUYER_EMAIL` | Ya (E2E) | Email akun demo Tom (buyer) |
+| `SWAPAU_BUYER_PASSWORD` | Ya (E2E) | Password akun demo Tom (buyer) |
+| `SWAPAU_BUYER2_EMAIL` | Ya (E2E) | Email akun demo Priya (second buyer) |
+| `SWAPAU_BUYER2_PASSWORD` | Ya (E2E) | Password akun demo Priya (second buyer) |
+| `SWAPAU_BASE_URL` | Tidak (E2E) | Override URL demo app (default sudah diisi) |
 | `GITHUB_TOKEN` | Tidak (otomatis) | Upload SARIF, download artifacts |
 
-Tidak ada secret lain. Semua scanner open-source tidak memerlukan token. Secret
-**tidak pernah** diteruskan ke PR dari fork (default GitHub), dan workflow tidak
-memakai `secrets: inherit` untuk menjaga least privilege.
+Jika secret E2E belum dikonfigurasi, job `e2e-transaction-testing` tetap berjalan
+namun test yang membutuhkan kredensial di-*skip* (bukan gagal), sehingga pipeline
+tidak terblokir. Secret **tidak pernah** diteruskan ke PR dari fork (default
+GitHub), dan workflow tidak memakai `secrets: inherit` untuk menjaga least
+privilege.
 
 ## Versi tools (di-pin)
 

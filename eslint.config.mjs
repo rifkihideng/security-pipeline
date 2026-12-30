@@ -13,6 +13,14 @@ export default [
       "build/**",
       "tests/fixtures/**",
       "**/*.min.js",
+      // Playwright browser-E2E specs intentionally perform actions the
+      // security lint rules warn about (dynamic file paths, env lookups) and
+      // are not part of the application attack surface.
+      "tests/e2e/**",
+      "playwright.config.js",
+      "playwright-report/**",
+      "test-results/**",
+      "blob-report/**",
     ],
   },
   js.configs.recommended,
